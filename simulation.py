@@ -23,9 +23,8 @@ from league_class import League
 from team_class import Team
 
 
-n_simulations = 100
+n_simulations = 200
 n_teams = 10
-n_matchweeks = 30
 
 # Create Teams
 team_names = [f'team_{i+1}' for i in range(n_teams)]
@@ -48,25 +47,21 @@ for i in range(n_simulations):
     for team in teams:
         league.add_team(team)
 
-
-    # Simulating one matchweek and checking table
-    league.simulate_matchweek()
-    table = league.get_table()
-    league.reset_table()
-
-    # Simulating remaining matchweeks
+    # Simulating matchweeks
+    n_matchweeks = (len(league.teams) - 1) * 2
     for _ in range(n_matchweeks):
         league.simulate_matchweek()
 
-
+    # Checking table position
     table = league.get_table()
     pos = table.index[table['name'] == 'team_5'][0] + 1
     team_positions.append(pos)
 
-    del league, team
+    del league, team, table
 
 
-#%%
+#%% PLOTTING 
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -75,6 +70,9 @@ fig, ax = plt.subplots()
 ax.hist(team_positions)
 ax.axvline(x=5, color='firebrick')
 ax.axvline(x=np.mean(team_positions), color='orange')
+
+
+print('Done!')
 
 
 

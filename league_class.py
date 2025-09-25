@@ -9,8 +9,42 @@ class League:
     def __init__(self) -> None:
         self.teams: list[Team] = []
         self.table = pd.DataFrame()
-        self.history = pd.DataFrame()
-        self.matchweek = 0
+        self.history_rows = []
+        self.matchweek = 1
+
+    @property
+    def schedule(self):
+        if hasattr(self, '_schedule'):
+            return self._schedule
+        
+        if len(self.teams) % 2 != 0:
+            raise ValueError("Number of teams must be even to create a schedule.")
+        
+        n_teams = len(self.teams)
+        n_matchweeks = (n_teams-1) * 2
+        teams = self.teams.copy()
+
+        rows = []
+        for i in range(n_matchweeks):
+            reverse_side = i >= n_matchweeks / 2
+
+            # Create pairings in matchweek
+            for j in range(n_teams // 2):
+                t1 = teams[j]
+                t2 = teams[-j - 1]
+                row = {
+                    'home_team' : t1 if reverse_side else t2,
+                    'away_team': t2 if reverse_side else t1,
+                    'matchweek': i
+                }
+                rows.append(row)
+
+            # Rotating Teams
+            teams = [teams[0]] + [teams[-1]] + teams[1:-1]
+
+        self._schedule = pd.DataFrame(rows)
+        return self._schedule 
+
 
     def add_team(self, team: Team):
         if any(t.name == team.name for t in self.teams):
@@ -21,101 +55,41 @@ class League:
     def simulate_match(self, home_team: Team, away_team: Team):
         home_goals = np.random.poisson(home_team.strength)
         away_goals = np.random.poisson(away_team.strength)
-        row = {
+        self.history_rows.append({
             "home_team": home_team.name,
             "away_team": away_team.name,
             "home_goals": home_goals,
             "away_goals": away_goals,
             "matchweek": self.matchweek,
-        }
-        if self.history.empty:
-            self.history = pd.DataFrame([row])
-        else:
-            self.history = pd.concat([self.history, pd.DataFrame([row])])
+        })
 
-    def create_matchweek_pairings(self):
-        pairings = []
-        taken_teams = []
-        for team in self.teams:
-            if team in taken_teams:
-                continue
-
-            opp: Team = np.random.choice(self.teams)
-            if self.history.empty:
-                pairings.append((team, opp))
-                taken_teams += [team, opp]
-                continue
-
-            home_mask = (self.history["home_team"] == team.name) & (
-                self.history["away_team"] == opp.name
-            )
-            away_mask = (self.history["away_team"] == team.name) & (
-                self.history["home_team"] == opp.name
-            )
-            if home_mask.sum() == 0:
-                pairings.append((team, opp))
-                taken_teams += [team, opp]
-
-            elif away_mask.sum() == 0:
-                pairings.append((opp, team))
-                taken_teams += [team, opp]
-
-            if len(pairings) == len(self.teams) / 2:
-                break
-
-        return pairings
 
     def simulate_matchweek(self):
         assert len(self.teams) % 2 == 0
-        pairings = self.create_matchweek_pairings()
-        for home_team, away_team in pairings:
-            self.simulate_match(home_team, away_team)
+        pairings = self.schedule[ self.schedule['matchweek'] == self.matchweek ]
+        for _, row in pairings.iterrows():
+            self.simulate_match(row['home_team'], row['away_team'])
         
         self.matchweek += 1
 
     def get_table(self):
+        df = pd.DataFrame(self.history_rows)
         rows = []
         for team in self.teams:
-            team_mask = (self.history["home_team"] == team.name) | (
-                self.history["away_team"] == team.name
-            )
-            team_matches = self.history[team_mask].copy()
-            team_matches["team_goals"] = [
-                (
-                    row["home_goals"]
-                    if row["home_team"] == team.name
-                    else row["away_goals"]
-                )
-                for _, row in team_matches.iterrows()
-            ]
-            team_matches["opp_goals"] = [
-                (
-                    row["away_goals"]
-                    if row["home_team"] == team.name
-                    else row["away_goals"]
-                )
-                for _, row in team_matches.iterrows()
-            ]
-
-            wins = (team_matches["team_goals"] > team_matches["away_goals"]).sum()
-            losses = (team_matches["team_goals"] < team_matches["away_goals"]).sum()
-            draws = (team_matches["team_goals"] == team_matches["away_goals"]).sum()
-            row = {
-                "name": team.name,
-                "wins": wins,
-                "losses": losses,
-                "draws": draws,
-                'points': wins*3 + draws
-            }
-            rows.append(row)
-
-        self.table = pd.DataFrame(rows)
-        self.table.sort_values('points', ascending=False, inplace=True)
-        self.table.reset_index(drop=True, inplace=True)
+            mask_home = df["home_team"] == team.name
+            team_goals = np.where(mask_home, df["home_goals"], df["away_goals"])
+            opp_goals  = np.where(mask_home, df["away_goals"], df["home_goals"])
+            wins   = (team_goals > opp_goals).sum()
+            draws  = (team_goals == opp_goals).sum()
+            losses = (team_goals < opp_goals).sum()
+            rows.append({"name": team.name, "wins": wins, "draws": draws, "losses": losses,
+                        "points": wins*3 + draws})
+        self.table = pd.DataFrame(rows).sort_values("points", ascending=False).reset_index(drop=True)
         return self.table
-    
+        
     def reset_table(self):
-        self.history = pd.DataFrame()
+        self.history = []
         self.table = pd.DataFrame()
-        self.matchweek = 0
+        self.matchweek = 1
+        delattr(self, '_schedule')
 
