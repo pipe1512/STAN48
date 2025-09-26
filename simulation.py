@@ -19,6 +19,10 @@ Assumptions
 
 """
 
+
+
+#%% GATHERING DATA
+
 from league_class import League
 from team_class import Team
 
@@ -35,6 +39,9 @@ for name, strength in zip(team_names, team_strengths):
 
 
 team_positions = []
+antith_positions = []
+positions_A = []
+positions_B = []
 for i in range(n_simulations):
     if i % 10 == 0:
         print(f'Running simulation {i+1}/{n_simulations}...')
@@ -47,32 +54,74 @@ for i in range(n_simulations):
     for team in teams:
         league.add_team(team)
 
-    # Simulating matchweeks
-    n_matchweeks = (len(league.teams) - 1) * 2
-    for _ in range(n_matchweeks):
-        league.simulate_matchweek()
-
-    # Checking table position
-    table = league.get_table()
+    # Simulating and storing info
+    league.simulate_season()
+    table = league.create_table()
     pos = table.index[table['name'] == 'team_5'][0] + 1
     team_positions.append(pos)
 
-    del league, team, table
 
 
-#%% PLOTTING 
+    # Antithetic Simulation
+    table_A, table_B = league.antithetic_simulate_season()
+    pos_A = table_A.index[table_A['name'] == 'team_5'][0] + 1
+    pos_B = table_B.index[table_B['name'] == 'team_5'][0] + 1
+    antith_pos = (pos_A + pos_B) / 2
+    antith_positions.append(antith_pos)
+    positions_A.append(pos_A)
+    positions_B.append(pos_B)
+
+    del team, table
+
+
+#%% PLOTTING NORMAL MONTE CARLO
 
 import numpy as np
 import matplotlib.pyplot as plt
 
+
+data = np.array(team_positions)
+
 fig, ax = plt.subplots()
 
-ax.hist(team_positions)
+ax.hist(data)
 ax.axvline(x=5, color='firebrick')
-ax.axvline(x=np.mean(team_positions), color='orange')
+ax.axvline(x=np.mean(data), color='orange')
+
+estimate = np.mean(data)
+std = np.std(data)
+variance = std**2
+
+print(f'Estimate: {round(estimate, 4)}')
+print(f'Variance: {round(variance, 3)}')
+
 
 
 print('Done!')
+
+
+
+#%% SCATTERPLOT
+
+import scipy
+
+
+
+slope, intercept, r_value, p_value, std_err = scipy.stats.linregress(positions_A, positions_B)
+
+
+fig, ax = plt.subplots()
+
+
+ax.scatter(positions_A, positions_B)
+
+
+x = np.linspace(1, 10, 100)
+y = intercept + slope*x
+
+ax.plot(x, y, color='firebrick', label=f'r={round(r_value, 2)}')
+
+ax.legend()
 
 
 
